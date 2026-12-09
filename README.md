@@ -19,6 +19,7 @@ npm run acceptance
 ```sh
 node src/cli.js inventory
 node src/cli.js run --store work --id morning --site nursery --condition normal
+node src/cli.js swap --store work --id drill-1 --site nursery --condition draft --scenario clean
 node src/cli.js show --store work --id morning
 node src/cli.js attest --store work --id morning
 node src/cli.js list --store work
@@ -30,5 +31,13 @@ node src/cli.js coverage --store work --anchor morning
 试次结论有 `accepted`（通过）、`expected-reserve`（该阻滞工况允许设备使用内置保底策略）和 `review`（待人工复查）。`show` 会核对归档摘要及证据内部一致性。摘要用于检测损坏。`attest` 使用当前台架制品复核历史记录中的映像、符号地址和字节。两种复核的输出各自保留明确的失败原因。
 
 `compare --store DIR --baseline ID --candidate ID` 对同站点、同工况、同制品、同规则两次试次比较可观察差异。动态装载绝对地址用于查证，比较采用映像相对地址和制品身份。`list` 支持 `--after` 游标及 `--limit`。坏记录在列表中可见。`coverage` 基于参照试次的制品和规则版本归集两个站点的验收覆盖。待复查记录继续可见，即使同组另有通过记录。发现无法读取的记录或达到 `--cap` 扫描上限而还有未扫描数据时，覆盖结论为 `undetermined`。
+
+## 换包演练
+
+`swap` 演练换季换包：台架从旧策略库开机，第一阶段观察后用项目自建的新构建替换同名部署文件，控制器随即加载新包，旧库仍占用原映射。一次试次记录切换前、两包同时在场、正式接班后三个检查点，分别交代每个已采信阶段实际调用来自哪个制品（角色、符号、构建标识、SHA-256）。已看到旧策略运行的阶段，归属不因新包随后到场而改变。
+
+场景：`clean` 在第三阶段正式接班；`pending` 新包已加载但始终未接班（清单可见新包、执行仍是旧策略）；`missed` 在接班证据之前丢失一个观测点，试次继续观察旧控制器输出。演练结论的 `handover` 区分 `confirmed`（有执行证据证明新包接班）、`pending`（新包在场、观测完整、尚未接班）和 `unconfirmed`（观测点丢失、无法确认）。只有证据完整且接班证实时结论为 `accepted`，其余为 `review`；新包出现在清单上本身不构成签收依据。
+
+演练记录与普通试次同库存放，`show`、`list`、`attest` 同样适用，`attest` 按记录模式选用对应台架制品复核。`coverage` 将演练记录以 `drill-record` 排除，`compare` 仅接受标准试次。
 
 程序的成功结果以 JSON 输出到标准输出，错误输出到标准错误。退出状态 64 表示参数错误，66 表示记录不存在，73 表示编号已占用，1 表示其他运行错误。通过和待复查均是成功完成并归档的业务结果。

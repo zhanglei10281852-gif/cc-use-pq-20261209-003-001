@@ -1,18 +1,21 @@
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { withBench } from './bench/build.js';
+import { withBench, withSwapBench } from './bench/build.js';
 import { inspectInventory } from './binary/inventory.js';
 import { compareCases } from './cases/compare.js';
 import { coverage } from './cases/coverage.js';
-import { makeCase, Vault } from './cases/vault.js';
+import { makeCase, makeSwapCase, Vault } from './cases/vault.js';
 import { captureRun, checkCondition } from './capture/session.js';
-import { attestCase } from './evidence/attest.js';
+import { captureSwap, checkScenario } from './capture/swap.js';
+import { attestCase, attestSwap } from './evidence/attest.js';
+import { SWAP_SCHEMA } from './evidence/swap.js';
 import { checkSite } from './evidence/verdict.js';
 import { identifier, need } from './error.js';
 
 const optionsByCommand = {
   run: ['store', 'id', 'site', 'condition'],
+  swap: ['store', 'id', 'site', 'condition', 'scenario'],
   show: ['store', 'id'],
   compare: ['store', 'baseline', 'candidate'],
   list: ['store', 'after', 'limit'],
@@ -24,6 +27,7 @@ const optionsByCommand = {
 const help = [
   'Usage: node src/cli.js <command> [options]',
   '  run     --store DIR --id ID --site nursery|residence --condition normal|draft|blocked',
+  '  swap    --store DIR --id ID --site nursery|residence --condition normal|draft|blocked --scenario clean|pending|missed',
   '  show    --store DIR --id ID',
   '  compare --store DIR --baseline ID --candidate ID',
   '  list    --store DIR [--after ID] [--limit N]',
@@ -53,6 +57,7 @@ export async function execute(args) {
   const vault = new Vault(values.store);
   if (name === 'attest') {
     const body = await vault.get(values.id);
+    if (body.schema === SWAP_SCHEMA) return withSwapBench((bench) => attestSwap(body, bench));
     return withBench((bench) => attestCase(body, bench));
   }
   if (name === 'coverage') {
@@ -76,6 +81,11 @@ export async function execute(args) {
     need(false, 'CONFLICT', 'Trial already archived: ' + id);
   } catch (error) {
     if (error.code !== 'NOT_FOUND') throw error;
+  }
+  if (name === 'swap') {
+    const scenario = checkScenario(values.scenario);
+    const capture = await withSwapBench((bench) => captureSwap(bench, scenario, condition));
+    return vault.insert(makeSwapCase({ id, site, condition, scenario, capture }));
   }
   const capture = await withBench((bench) => captureRun(bench, condition));
   return vault.insert(makeCase({ id, site, condition, capture }));

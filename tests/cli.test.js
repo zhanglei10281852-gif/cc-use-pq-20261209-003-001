@@ -48,6 +48,8 @@ test('cross-entry commissioning workflow retains runtime attribution and guards 
 test('invalid CLI requests preserve distinct published outcomes and machine-readable errors', async () => {
   const examples = [
     { options: ['run', '--store', '/tmp', '--id', 'one'], status: 64, type: 'INPUT' },
+    { options: ['swap', '--store', '/tmp', '--id', 'one', '--site', 'nursery', '--condition', 'draft'],
+      status: 64, type: 'INPUT' },
     { options: ['inventory', '--id', 'one'], status: 64, type: 'ERR_PARSE_ARGS_UNKNOWN_OPTION' },
     { options: ['show', '--store', '/tmp', '--id', 'one', '--id', 'two'], status: 64, type: 'INPUT' },
     { options: ['show', '--store', '/tmp/vent-missing-evidence', '--id', 'trial'], status: 66, type: 'NOT_FOUND' },
@@ -62,5 +64,6 @@ test('invalid CLI requests preserve distinct published outcomes and machine-read
   }
   const result = await command('--help');
   assert.match(result.stdout, /attest/);
+  assert.match(result.stdout, /swap/);
   assert.equal(result.stderr, '');
 });

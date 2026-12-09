@@ -1,4 +1,5 @@
 import { identifier, need, whole } from '../error.js';
+import { CASE_SCHEMA } from './vault.js';
 
 const siteOrder = ['nursery', 'residence'];
 const conditions = ['normal', 'draft', 'blocked'];
@@ -50,6 +51,10 @@ async function classify(vault, wanted, item, result, buckets) {
     result.unreadable.push({ id: item.id, error: error.code ?? 'STORAGE' });
     return;
   }
+  if (body.schema !== CASE_SCHEMA) {
+    result.excluded.push({ id: body.id, reason: 'drill-record' });
+    return;
+  }
   if (!sameInventory(wanted.images, inventory(body))) {
     result.excluded.push({ id: body.id, reason: 'different-image-set' });
     return;
@@ -77,6 +82,7 @@ export async function coverage(vault, { anchor, maxTrials = 400 } = {}) {
   identifier(anchor, 'anchor trial');
   whole(maxTrials, 1, 400, 'coverage scan limit');
   const base = await vault.get(anchor);
+  need(base.schema === CASE_SCHEMA, 'INPUT', 'Coverage anchor must be a standard commissioning trial');
   const buckets = slots();
   const wanted = { images: inventory(base), policy: base.verdict.policy };
   const result = {

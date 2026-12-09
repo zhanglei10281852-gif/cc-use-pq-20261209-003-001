@@ -10,12 +10,18 @@ const commissionSymbols = {
   quiet: [{ name: 'quiet_profile', type: 'function' }],
 };
 
-export function parseInventory(bench) {
-  need(Array.isArray(bench.images) && bench.images.length === Object.keys(commissionSymbols).length,
+export const SWAP_SYMBOLS = {
+  controller: [{ name: 'live_state', type: 'object' }],
+  legacy: [{ name: 'fresh_profile', type: 'function' }],
+  incoming: [{ name: 'fresh_profile', type: 'function' }],
+};
+
+export function parseInventory(bench, symbols = commissionSymbols) {
+  need(Array.isArray(bench.images) && bench.images.length === Object.keys(symbols).length,
     'ELF', 'Unexpected commissioning artifact inventory');
   const roles = new Set();
   const inventory = bench.images.map((artifact) => {
-    need(Object.hasOwn(commissionSymbols, artifact.role) && !roles.has(artifact.role),
+    need(Object.hasOwn(symbols, artifact.role) && !roles.has(artifact.role),
       'ELF', 'Unknown or repeated commissioning image role');
     roles.add(artifact.role);
     const elf = parseElf(artifact.bytes);
@@ -55,12 +61,12 @@ function segmentDetails(segment) {
   };
 }
 
-export function inspectInventory(bench) {
+export function inspectInventory(bench, spec = commissionSymbols) {
   return {
     architecture: 'x86-64',
-    images: parseInventory(bench).map((entry) => {
+    images: parseInventory(bench, spec).map((entry) => {
       const { role, sha256, elf } = entry;
-      const symbols = commissionSymbols[role].map(({ name, type }) => {
+      const symbols = spec[role].map(({ name, type }) => {
         const symbol = symbolByName(elf, name, type);
         const detail = {
           name,

@@ -3,9 +3,9 @@ import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { inspectInventory } from '../binary/inventory.js';
+import { inspectInventory, SWAP_SYMBOLS } from '../binary/inventory.js';
 import { contextualError, need, TraceError } from '../error.js';
-import { withBench } from './build.js';
+import { withBench, withSwapBench } from './build.js';
 
 const REFERENCE_TOOL = '/usr/bin/readelf';
 const OUTPUT_LIMIT = 262_144;
@@ -90,9 +90,9 @@ function verifyImage(artifact, notes, symbols) {
   };
 }
 
-export async function checkInventory(bench) {
+export async function checkInventory(bench, spec) {
   await access(REFERENCE_TOOL, constants.X_OK);
-  const expected = inspectInventory(bench);
+  const expected = inspectInventory(bench, spec);
   const confirmed = [];
   for (const image of expected.images) {
     const { path } = bench.images.find(({ role }) => role === image.role);
@@ -105,7 +105,9 @@ export async function checkInventory(bench) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    process.stdout.write(JSON.stringify(await withBench(checkInventory)) + '\n');
+    const commission = await withBench((bench) => checkInventory(bench));
+    const drill = await withSwapBench((bench) => checkInventory(bench, SWAP_SYMBOLS));
+    process.stdout.write(JSON.stringify({ commission, drill }) + '\n');
   } catch (error) {
     process.stderr.write(error.message + '\n');
     process.exitCode = 1;

@@ -1,4 +1,5 @@
 import { need } from '../error.js';
+import { CASE_SCHEMA } from './vault.js';
 
 function byRole(snapshot) {
   return new Map(snapshot.images.map((entry) => [entry.role, entry]));
@@ -33,6 +34,8 @@ function differences(before, after) {
 
 export function compareCases(baseline, candidate) {
   need(baseline.id !== candidate.id, 'INPUT', 'Comparison needs two different trial identifiers');
+  need(baseline.schema === CASE_SCHEMA && candidate.schema === CASE_SCHEMA, 'INPUT',
+    'Comparison requires standard commissioning trials');
   const incompatible = [];
   if (baseline.site !== candidate.site) incompatible.push('site');
   if (baseline.condition !== candidate.condition) incompatible.push('condition');

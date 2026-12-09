@@ -6,12 +6,14 @@ export const FRAME_SIZE = 40;
 const MAGIC = 0x544e4556;
 const MAX_U64 = 0xffffffffffffffffn;
 const ROLES = ['controller', 'quiet', 'fresh'];
+// The shared frame envelope carries generations 1..3; each protocol enforces its own phase sequence.
+const MAX_GENERATION = 3;
 
 export function decodeFrame(bytes) {
   need(Buffer.isBuffer(bytes) && bytes.length === FRAME_SIZE, 'FRAME', 'Invalid commissioning frame width');
   need(bytes.readUInt32LE(0) === MAGIC && bytes.readUInt16LE(4) === 1 &&
     bytes.readUInt16LE(6) === FRAME_SIZE, 'FRAME', 'Unknown commissioning frame envelope');
-  const generation = whole(bytes.readUInt32LE(8), 1, 2, 'generation', 'FRAME');
+  const generation = whole(bytes.readUInt32LE(8), 1, MAX_GENERATION, 'generation', 'FRAME');
   const ambient = whole(bytes.readInt32LE(12), -500, 800, 'ambient reading', 'FRAME');
   const inlet = whole(bytes.readInt32LE(16), -500, 800, 'inlet reading', 'FRAME');
   const duty = whole(bytes.readInt32LE(20), 0, 100, 'blower duty', 'FRAME');
@@ -55,9 +57,9 @@ function digest(value, field, shape) {
   need(typeof value === 'string' && shape.test(value), 'EVIDENCE', 'Invalid ' + field);
 }
 
-function checkImage(image) {
+function checkImage(image, roles) {
   exactKeys(image, ['role', 'sha256', 'buildId', 'bias', 'mappings'], 'image evidence', 'EVIDENCE');
-  need(ROLES.includes(image.role), 'EVIDENCE', 'Unrecognized image role');
+  need(roles.includes(image.role), 'EVIDENCE', 'Unrecognized image role');
   digest(image.sha256, 'image SHA-256', /^[a-f0-9]{64}$/);
   digest(image.buildId, 'build ID', /^(?:[a-f0-9]{2}){8,64}$/);
   const bias = address(image.bias, 'image bias');
@@ -87,7 +89,7 @@ function compatibleReadings(readings, expected) {
   need(fields.every((field) => readings[field] === expected[field]), 'EVIDENCE', 'Readings disagree with raw frame');
 }
 
-export function validateSample(sample, expectedPhase) {
+export function validateSample(sample, expectedPhase, roles = ROLES) {
   exactKeys(sample, ['phase', 'raw', 'frame', 'pointer', 'provider', 'readings', 'images'],
     'phase evidence', 'EVIDENCE');
   need(sample.phase === expectedPhase, 'EVIDENCE', 'Missing or unordered checkpoint evidence');
@@ -105,10 +107,10 @@ export function validateSample(sample, expectedPhase) {
   digest(sample.provider.entry, 'provider entry bytes', /^(?:[a-f0-9]{2}){1,16}$/);
   const extent = BigInt(sample.provider.entry.length / 2);
 
-  need(Array.isArray(sample.images) && sample.images.length === ROLES.length, 'EVIDENCE', 'Missing image evidence');
+  need(Array.isArray(sample.images) && sample.images.length === roles.length, 'EVIDENCE', 'Missing image evidence');
   const images = new Map();
   for (const image of sample.images) {
-    const checked = checkImage(image);
+    const checked = checkImage(image, roles);
     need(!images.has(image.role), 'EVIDENCE', 'Duplicate image role');
     images.set(image.role, { ...checked, buildId: image.buildId });
   }

@@ -1,17 +1,22 @@
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, chmod, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contextualError, need, TraceError } from '../error.js';
 
 const fixtureDirectory = fileURLToPath(new URL('../../fixtures/native/', import.meta.url));
-const artifacts = [
+const commissionArtifacts = [
   { name: 'quiet.so', source: 'quiet.c', flags: ['-shared', '-fPIC'], role: 'quiet' },
   { name: 'fresh.so', source: 'fresh.c', flags: ['-shared', '-fPIC'], role: 'fresh' },
   { name: 'controller', source: 'controller.c', flags: ['-fPIE', '-pie'], role: 'controller' },
+];
+const drillArtifacts = [
+  { name: 'fresh.so', source: 'fresh.c', flags: ['-shared', '-fPIC'], role: 'legacy' },
+  { name: join('incoming', 'fresh.so'), source: 'fresh_next.c', flags: ['-shared', '-fPIC'], role: 'incoming' },
+  { name: 'controller', source: 'swap.c', flags: ['-fPIE', '-pie'], role: 'controller' },
 ];
 
 function compiler(args, cwd) {
@@ -51,7 +56,7 @@ export async function fingerprint(path) {
   return { bytes, sha256: createHash('sha256').update(bytes).digest('hex'), stat: after };
 }
 
-export async function withBench(callback) {
+async function withTempBench(artifacts, callback) {
   need(process.platform === 'linux' && process.arch === 'x64', 'ENVIRONMENT', 'Linux x86-64 required');
   await access('/usr/bin/gcc', constants.X_OK);
   const directory = await mkdtemp(join(await realpath(tmpdir()), 'vent-trace-'));
@@ -61,6 +66,7 @@ export async function withBench(callback) {
     const images = [];
     for (const artifact of artifacts) {
       const path = join(directory, artifact.name);
+      await mkdir(dirname(path), { recursive: true });
       const args = ['-std=c11', '-O2', '-g', '-Wall', '-Wextra', '-Werror', '-Wl,--build-id=sha1',
         '-fdebug-prefix-map=' + fixtureDirectory.replace(/\/$/, '') + '=bench', ...artifact.flags, artifact.source, '-o', path];
       if (artifact.role === 'controller') args.push('-ldl');
@@ -74,3 +80,17 @@ export async function withBench(callback) {
   }
 }
 
+export async function withBench(callback) {
+  return withTempBench(commissionArtifacts, callback);
+}
+
+export async function withSwapBench(callback) {
+  return withTempBench(drillArtifacts, (bench) => callback({
+    ...bench,
+    rotation: {
+      package: 'fresh.so',
+      staged: join(bench.directory, 'incoming', 'fresh.so'),
+      deployed: join(bench.directory, 'fresh.so'),
+    },
+  }));
+}

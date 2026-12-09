@@ -2,12 +2,25 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, readdir, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { checkScenario } from '../capture/swap.js';
 import { contextualError, exactKeys, identifier, need, TraceError, whole } from '../error.js';
+import { assessSwap, SWAP_SCHEMA } from '../evidence/swap.js';
 import { assess } from '../evidence/verdict.js';
 
-const SCHEMA = 'vent-trace/case-1';
+export const CASE_SCHEMA = 'vent-trace/case-1';
 const MAX_BYTES = 131_072;
 const CASE_SUFFIX = '.json';
+
+const SCHEMAS = {
+  [CASE_SCHEMA]: {
+    keys: ['schema', 'id', 'site', 'condition', 'recordedAt', 'capture', 'verdict'],
+    assess,
+  },
+  [SWAP_SCHEMA]: {
+    keys: ['schema', 'id', 'site', 'condition', 'recordedAt', 'scenario', 'capture', 'verdict'],
+    assess: assessSwap,
+  },
+};
 
 function ordered(value) {
   if (Array.isArray(value)) return value.map(ordered);
@@ -33,18 +46,31 @@ function validateTime(time) {
 }
 
 function validateBody(body, expectedId) {
-  exactKeys(body, ['schema', 'id', 'site', 'condition', 'recordedAt', 'capture', 'verdict'], 'case', 'EVIDENCE');
-  need(body.schema === SCHEMA && body.id === expectedId, 'EVIDENCE', 'Archive schema or identity mismatch');
+  need(body !== null && typeof body === 'object' && !Array.isArray(body) &&
+    Object.hasOwn(SCHEMAS, body.schema), 'EVIDENCE', 'Archive schema or identity mismatch');
+  const spec = SCHEMAS[body.schema];
+  exactKeys(body, spec.keys, 'case', 'EVIDENCE');
+  need(body.id === expectedId, 'EVIDENCE', 'Archive schema or identity mismatch');
   identifier(body.id, 'trial identifier', 'EVIDENCE');
   validateTime(body.recordedAt);
-  const observedVerdict = assess(body.capture, body.site, body.condition);
+  if (body.schema === SWAP_SCHEMA) checkScenario(body.scenario, 'EVIDENCE');
+  const observedVerdict = spec.assess(body.capture, body.site, body.condition);
   need(canonical(observedVerdict) === canonical(body.verdict), 'EVIDENCE', 'Stored verdict disagrees with observations');
   return body;
 }
 
 export function makeCase({ id, site, condition, capture, recordedAt = new Date().toISOString() }) {
   identifier(id, 'trial identifier');
-  const body = { schema: SCHEMA, id, site, condition, recordedAt, capture, verdict: assess(capture, site, condition) };
+  const body = { schema: CASE_SCHEMA, id, site, condition, recordedAt, capture, verdict: assess(capture, site, condition) };
+  validateTime(recordedAt);
+  return body;
+}
+
+export function makeSwapCase({ id, site, condition, scenario, capture, recordedAt = new Date().toISOString() }) {
+  identifier(id, 'trial identifier');
+  checkScenario(scenario);
+  const body = { schema: SWAP_SCHEMA, id, site, condition, scenario, recordedAt, capture,
+    verdict: assessSwap(capture, site, condition) };
   validateTime(recordedAt);
   return body;
 }

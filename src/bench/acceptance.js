@@ -52,8 +52,34 @@ try {
   const index = await execute(['list', '--store', directory, '--limit', '2']);
   assert.equal(index.items.length, 2);
   assert.equal(index.next, 'draft');
+  const drills = [];
+  for (const scenario of ['clean', 'pending', 'missed']) {
+    drills.push(await execute(['swap', '--store', directory, '--id', 'drill-' + scenario,
+      '--site', 'nursery', '--condition', 'draft', '--scenario', scenario]));
+  }
+  const [drillClean, drillPending, drillMissed] = drills;
+  assert.equal(drillClean.verdict.outcome, 'accepted');
+  assert.equal(drillClean.verdict.handover, 'confirmed');
+  assert.deepEqual(drillClean.verdict.phases.map(({ provider }) => provider.role), ['legacy', 'legacy', 'incoming']);
+  assert.equal(drillClean.capture.phases[1].sample.images.some(({ role }) => role === 'incoming'), true);
+  assert.equal(drillClean.verdict.phases[1].provider.role, 'legacy');
+  assert.equal(drillPending.verdict.outcome, 'review');
+  assert.equal(drillPending.verdict.handover, 'pending');
+  assert.deepEqual(drillPending.verdict.phases.map(({ provider }) => provider.role), ['legacy', 'legacy', 'legacy']);
+  assert.equal(drillMissed.verdict.outcome, 'review');
+  assert.equal(drillMissed.verdict.handover, 'unconfirmed');
+  assert.deepEqual(drillMissed.verdict.phases.map(({ status }) => status), ['observed', 'lost', 'observed']);
+  assert.equal(drillMissed.verdict.phases[2].provider.role, 'legacy');
+  const drillAttestation = await execute(['attest', '--store', directory, '--id', 'drill-clean']);
+  assert.equal(drillAttestation.result, 'confirmed');
+  assert.deepEqual(await execute(['show', '--store', directory, '--id', 'drill-missed']), drillMissed);
+  const mixedCoverage = await execute(['coverage', '--store', directory, '--anchor', 'normal']);
+  assert.equal(mixedCoverage.disposition, 'incomplete');
+  assert.equal(mixedCoverage.excluded.filter(({ reason }) => reason === 'drill-record').length, 3);
+  assert.equal(mixedCoverage.obligations.filter(({ disposition }) => disposition === 'covered').length, 3);
   await assert.rejects(trial('normal', 'blocked'), { code: 'CONFLICT' });
-  console.log(JSON.stringify({ trials: [normal, draft, reserve, review].map(snapshot), comparisons, attestation, coverage, index }));
+  console.log(JSON.stringify({ trials: [normal, draft, reserve, review].map(snapshot), comparisons, attestation,
+    coverage, index, drills: drills.map(({ id, verdict }) => ({ id, ...verdict })), drillAttestation, mixedCoverage }));
 } finally {
   await rm(directory, { recursive: true, force: true });
 }
